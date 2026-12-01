@@ -91,9 +91,24 @@ public class Variant implements Comparable<Variant> {
 	public String QUAL = "";
 	public String starAlleles = "";
 	public String included = "X";
+
+	/**
+	 * Why this variant did not reach the diplotype scoring, or "" when it did.
+	 *
+	 * <p>A detected variant leaves scoring in two different ways and neither used to say
+	 * so. It can fail the quality filter, in which case it is not even built into the
+	 * table; or it can pass and still find no entry in {@code variantToAlleleMap}, in which
+	 * case it appears with Included = X and no reason given. The second case is how the
+	 * CYP2D6 reference-base defect stayed hidden: c.408G>C, the marker separating *10 from
+	 * *41, was discarded on every sample that carried it and nothing in the output said a
+	 * variant had been dropped at all. 28 of the 31 CYP2D6 variants in the case that
+	 * eventually exposed it were lost this way.
+	 */
+	public String exclusionReason = "";
 	public String AlleleFreq = "";
 
 	public SimpleStringProperty IncludedProperty;
+	public SimpleStringProperty ExclusionReasonProperty;
 	public SimpleStringProperty indexIdProperty;
 	public SimpleStringProperty rsIdProperty;
 	public SimpleStringProperty NTchangeProperty;
@@ -131,6 +146,8 @@ public class Variant implements Comparable<Variant> {
 		this.AlleleFreq = v1.AlleleFreq;
 
 		this.IncludedProperty = v1.IncludedProperty;
+		this.exclusionReason = v1.exclusionReason;
+		this.ExclusionReasonProperty = v1.ExclusionReasonProperty;
 		this.indexIdProperty =  v1.indexIdProperty;
 		this.rsIdProperty = v1.rsIdProperty;
 		this.NTchangeProperty = v1.NTchangeProperty;
@@ -224,6 +241,7 @@ public class Variant implements Comparable<Variant> {
 		QUALProperty =  new SimpleStringProperty(this.QUAL);
 		StarAllelesProperty =  new SimpleStringProperty(this.starAlleles);
 		AlleleFreqProperty = new SimpleStringProperty(this.AlleleFreq);
+		ExclusionReasonProperty = new SimpleStringProperty(this.exclusionReason);
 	}
 
 	public String getIndexIdProperty() {
@@ -248,6 +266,16 @@ public class Variant implements Comparable<Variant> {
 
 	public String getDepthProperty() {
 		return DepthProperty.get();
+	}
+
+	/** Set after construction, once Sample knows why the variant was dropped. */
+	public void setExclusionReason(String reason) {
+		this.exclusionReason = reason == null ? "" : reason;
+		if(ExclusionReasonProperty != null) ExclusionReasonProperty.set(this.exclusionReason);
+	}
+
+	public String getExclusionReasonProperty() {
+		return ExclusionReasonProperty == null ? "" : ExclusionReasonProperty.get();
 	}
 
 	public String getIncludedProperty() {

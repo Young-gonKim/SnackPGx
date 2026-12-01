@@ -520,6 +520,11 @@ public class RootController implements Initializable {
 					TableView<Variant> variantTable = new TableView<Variant>();
 					TableColumn<Variant, String> tcIncluded = new TableColumn<Variant, String>("Included");
 					tcIncluded.setMinWidth(60);
+					// Included alone said that a variant was excluded but never why. An
+					// unmapped key and a quality failure look identical in that column, and
+					// the first is how the CYP2D6 reference-base defect stayed invisible.
+					TableColumn<Variant, String> tcReason = new TableColumn<Variant, String>("Reason");
+					tcReason.setMinWidth(260);
 					TableColumn<Variant, String> tcIndexId = new TableColumn<Variant, String>("IndexID");
 					tcIndexId.setMinWidth(200);
 					TableColumn<Variant, String> tcRsId = new TableColumn<Variant, String>("rsID");
@@ -548,9 +553,10 @@ public class RootController implements Initializable {
 					tcStarAlleles.setMinWidth(130);
 
 
-					variantTable.getColumns().setAll(tcIncluded, tcIndexId, tcRsId, tcNTchange, tcAAchange, tcZygosity, tcVAF, tcDepth, tcGQ, tcStrandBias, tcQUAL, tcAlleleFreq, tcStarAlleles);
+					variantTable.getColumns().setAll(tcIncluded, tcReason, tcIndexId, tcRsId, tcNTchange, tcAAchange, tcZygosity, tcVAF, tcDepth, tcGQ, tcStrandBias, tcQUAL, tcAlleleFreq, tcStarAlleles);
 
 					tcIncluded.setCellValueFactory(new PropertyValueFactory("IncludedProperty"));
+					tcReason.setCellValueFactory(new PropertyValueFactory("ExclusionReasonProperty"));
 					tcIndexId.setCellValueFactory(new PropertyValueFactory("indexIdProperty"));
 					tcRsId.setCellValueFactory(new PropertyValueFactory("rsIdProperty"));
 					tcNTchange.setCellValueFactory(new PropertyValueFactory("NTchangeProperty"));

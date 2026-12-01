@@ -51,7 +51,25 @@ public class GeneContent {
 		diplotypeList.add(diplotype);
 	}
 	
+	/**
+	 * True when two or more candidates share the top score.
+	 *
+	 * <p>The algorithm cannot choose between them from a variant list alone: tied
+	 * candidates explain the detected variants equally well, and what separates them is
+	 * usually phase, which the input does not carry. The flag exists so the choice is
+	 * handed to the reader instead of being resolved silently. It must not be used to pick
+	 * one - see docs/diplotype-scoring-notes.md section 6.2 on why allele frequency is not
+	 * a valid tie-breaker either.
+	 *
+	 * <p>Only tied candidates are reported. Candidates below the top score are computed
+	 * (everything from scoreCutoff upwards) and discarded, as before: on the polymorphic
+	 * genes a single sample can carry 70-odd of them at one step down, all at the same
+	 * score, which buries the call rather than informing it.
+	 */
+	public boolean reviewRequired = false;
+
 	public void sortDiplotypeList() {
+		reviewRequired = false;
 		if(diplotypeList == null || diplotypeList.size()==0)
 			return;
 		Collections.sort(diplotypeList);
@@ -65,6 +83,7 @@ public class GeneContent {
 				break;
 			diplotypeList.add(diplotype);
 		}
+		reviewRequired = diplotypeList.size() >= 2;
 	}
 
 	/** Move the first diplotype whose name equals {@code preferredName} to the front

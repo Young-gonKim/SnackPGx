@@ -4,8 +4,39 @@ import java.util.TreeSet;
 import java.util.Vector;
 
 public class Sample {
-	private final static int candidateCount = 5;
 	private final static double scoreCutoff = 0.5;
+
+	/**
+	 * What became of the variants detected for one gene in this sample.
+	 *
+	 * <p>Exists because the engine's two ways of discarding a variant were both silent.
+	 * {@code detected} is every row the annotation file carried for the gene;
+	 * {@code mapped} is the ones that reached scoring. The other two are the losses, kept
+	 * apart because they mean different things: a quality failure is a property of this
+	 * run, while an unmapped key is a property of the allele definition table and is the
+	 * shape the CYP2D6 reference-base defect took.
+	 */
+	public static final class Diagnostic {
+		public final String gene;
+		public int detected = 0, mapped = 0, unmapped = 0, filtered = 0;
+		public final java.util.List<String> unmappedKeys = new java.util.ArrayList<String>();
+		public final java.util.List<String> filteredKeys = new java.util.ArrayList<String>();
+		Diagnostic(String gene) { this.gene = gene; }
+	}
+
+	/** Per-gene diagnostics for this sample, in the order the genes were first seen. */
+	public final java.util.LinkedHashMap<String, Diagnostic> diagnostics =
+			new java.util.LinkedHashMap<String, Diagnostic>();
+
+	private Diagnostic diagnosticFor(String gene) {
+		Diagnostic d = diagnostics.get(gene);
+		if(d == null) { d = new Diagnostic(gene); diagnostics.put(gene, d); }
+		return d;
+	}
+
+	/** Match breakdown for the candidate most recently scored by getScore(). */
+	private int lastTotalMatches = 0;
+	private int lastAmbiguityMatches = 0;
 
 	public String sampleID = "";
 	public String path = "";
@@ -134,8 +165,29 @@ public class Sample {
 				
 				Variant variant = new Variant(gene, indexID, rsID, transcript, NTchange, AAchange, zygosity, depth, VAF, GQ, strandBias, QUAL, starAlleleFormatter(starAlleles), AF);
 
-				if(variant.passFilter())
-					geneContentArray[geneIndex].addVariant(variant);
+				// Record what happened to every detected variant, so that one which never
+				// reaches scoring says why instead of simply not being there. See
+				// Variant.exclusionReason.
+				Diagnostic d = diagnosticFor(gene);
+				d.detected++;
+				if(!variant.passFilter()) {
+					d.filtered++;
+					d.filteredKeys.add(indexID + " (depth " + depth + ", VAF " + variant.VAF
+							+ "%, QUAL " + QUAL + ")");
+					variant.setExclusionReason("quality filter: needs depth >= "
+							+ (int)Variant.depth_cutoff + ", VAF >= " + (int)Variant.hetero_VAF
+							+ "%, QUAL >= " + (int)Variant.QUAL_cutoff);
+					continue;
+				}
+				if(starAlleles.isEmpty()) {
+					d.unmapped++;
+					d.unmappedKeys.add(indexID);
+					variant.setExclusionReason("no entry for this key in the allele definition table");
+				}
+				else {
+					d.mapped++;
+				}
+				geneContentArray[geneIndex].addVariant(variant);
 			}
 		}
 		catch (Exception ex) {
@@ -241,8 +293,27 @@ public class Sample {
 	 */
 
 	private int countIntersection(Vector<String> target, Vector<String> candidate) {
+		return countMatches(target, candidate)[0];
+	}
+
+	/**
+	 * Intersection size, plus how much of it was matched through an IUPAC ambiguity code.
+	 *
+	 * <p>Returns {@code {total, viaAmbiguity}}. The second figure is what tells a score of
+	 * 1.00 built from concrete base calls apart from one built from wildcard positions,
+	 * which the score alone cannot express (see docs/diplotype-scoring-notes.md section
+	 * 2.3). The matching logic already distinguished the two cases internally to decide
+	 * which candidate key to consume; it simply summed them and discarded the split.
+	 *
+	 * <p>The algorithm, the order of mutations and the recursion are unchanged from the
+	 * single-value version this replaces, so totals are identical - including the known
+	 * quirk that the second alternative in the both-ambiguous branch is evaluated against
+	 * an already-consumed target. That quirk is left as it is: fixing it would move scores,
+	 * which is outside the scope of the output changes in section 4.
+	 */
+	private int[] countMatches(Vector<String> target, Vector<String> candidate) {
 		if(target.isEmpty() || candidate.isEmpty())
-			return 0;
+			return new int[]{0, 0};
 
 
 		String firstTarget = target.get(0);
@@ -280,30 +351,38 @@ public class Sample {
 
 		target.remove(0);
 		if(matchCount == 0) {
-			return countIntersection(target, candidate); 
+			return countMatches(target, candidate);
 		}
 		else if(matchCount == 1) {
+			int amb = matchType.get(0).equals("complex") ? 1 : 0;
 			candidate.remove(matchIndex.get(0).intValue());
-			return 1 + countIntersection(target, candidate);
+			int[] r = countMatches(target, candidate);
+			return new int[]{1 + r[0], amb + r[1]};
 		}
 		else { //matchCount == 2
 			if(matchType.get(0).equals("simple")) {
 				candidate.remove(matchIndex.get(0).intValue());
-				return 1 + countIntersection(target, candidate);
+				int[] r = countMatches(target, candidate);
+				return new int[]{1 + r[0], r[1]};
 			}
 			else if(matchType.get(1).equals("simple")) {
 				candidate.remove(matchIndex.get(1).intValue());
-				return 1 + countIntersection(target, candidate);
+				int[] r = countMatches(target, candidate);
+				return new int[]{1 + r[0], r[1]};
 			}
 			else {
 				Vector<String> candidate2 = new Vector<String>(candidate);
 				candidate.remove(matchIndex.get(0).intValue());
 				candidate2.remove(matchIndex.get(1).intValue());
 
-				int score1 = 1 + countIntersection(target, candidate);
-				int score2 = 1 + countIntersection(target, candidate2);
+				int[] r1 = countMatches(target, candidate);
+				int[] r2 = countMatches(target, candidate2);
+				int score1 = 1 + r1[0];
+				int score2 = 1 + r2[0];
 
-				return Math.max(score1,  score2);
+				// Both branches consumed an ambiguity match at this step.
+				if(score1 >= score2) return new int[]{score1, 1 + r1[1]};
+				return new int[]{score2, 1 + r2[1]};
 			}
 		}
 	}
@@ -377,7 +456,13 @@ public class Sample {
 		int a = candidates.size();
 		int b = targetVariants.size();
 
-		int intersection = countIntersection(targetVariants, candidates);
+		// The match breakdown is read by diplotyping() immediately after this call, for the
+		// candidate it was just computed for. Kept in fields rather than returned so the
+		// signature of this method, and every path through it, stays as it was.
+		int[] m = countMatches(targetVariants, candidates);
+		int intersection = m[0];
+		lastTotalMatches = m[0];
+		lastAmbiguityMatches = m[1];
 		int union = a+b-intersection;
 		if(union == 0) return 1.0;
 
@@ -386,11 +471,6 @@ public class Sample {
 	}
 
 	public void diplotyping(int geneIndex, boolean reset) {
-		Diplotype[] tops = new Diplotype[candidateCount];
-		double[] scores = new double[candidateCount];
-		for(int j=0;j<candidateCount;j++)
-			scores[j]=-1;
-
 		GeneMetaData geneMeta = rootController.geneMetaDataList.get(geneIndex);
 
 		if(reset) {
@@ -428,6 +508,8 @@ public class Sample {
 
 
 				Diplotype diplotype = new Diplotype(candidate, haplotype1Variants, haplotype2Variants, score);
+				diplotype.totalMatches = lastTotalMatches;
+				diplotype.ambiguityMatches = lastAmbiguityMatches;
 				geneContentArray[geneIndex].addDiplotype(diplotype);
 
 			}
@@ -444,19 +526,21 @@ public class Sample {
 	}
 
 	private void printResult() {
-		//System.out.println("Make Report called");
 		String printText = "";
 		for(int i=0;i<geneCount;i++) {
-			printText += String.format("%s\t%s\t",  sampleID, geneContentArray[i].name);
-			Vector<Diplotype> diplotypeList = geneContentArray[i].diplotypeList;
+			GeneContent gc = geneContentArray[i];
+			printText += String.format("%s\t%s\t",  sampleID, gc.name);
+			Vector<Diplotype> diplotypeList = gc.diplotypeList;
 			if(diplotypeList.size()==0) {
 				printText += String.format("%s\n",  "NA");
 				continue;
 			}
-			Diplotype firstDiplotype = diplotypeList.get(0);
 			for(Diplotype diplotype : diplotypeList) {
-				printText += String.format("%s (%.2f); ", diplotype.name, diplotype.score);
+				printText += diplotype.display() + "; ";
 			}
+			if(gc.reviewRequired)
+				printText += String.format("[REVIEW: %d candidates tied at the top score; "
+						+ "not separable from a variant list] ", diplotypeList.size());
 			printText += "\n";
 		}
 		System.out.print(printText);

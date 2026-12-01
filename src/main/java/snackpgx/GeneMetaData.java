@@ -426,6 +426,7 @@ public class GeneMetaData {
 				buildMapsFromModified(curSheet);
 			else
 				buildMapsFromRaw(curSheet);
+			collectUncallableAlleles(curSheet);
 		}
 		catch(Exception ex) {
 			ex.printStackTrace();
@@ -658,6 +659,53 @@ public class GeneMetaData {
 		return new Norm(pos, ref, alt);
 	}
 
+	/**
+	 * Alleles the definition table names but that cannot become diplotype candidates.
+	 *
+	 * <p>docs/diplotype-scoring-notes.md section 5. An allele row carrying a name and no
+	 * usable definition never enters {@code alleleToVariantMap}, so the caller can never
+	 * emit it - yet it is visible in the table, which invites the question of why a
+	 * genotype it would explain is never reported. CYP2D6 has twelve such rows after the
+	 * 2026-11-06 refresh: {@code *5} is a whole-gene deletion, {@code *13}, {@code *61},
+	 * {@code *63} and {@code *68} are hybrid or conversion alleles whose only cell used to
+	 * be a PharmVar accession in an unheadered column that the refresh dropped, and the
+	 * seven {@code *NN+*NN} entries are tandems. All of them need copy-number input, which
+	 * this pipeline does not take.
+	 *
+	 * <p>Reported rather than deleted from the table. Deleting the rows is what the notes
+	 * suggest, but tools/refresh_gene_tables.py would put them back without a word on the
+	 * next update - the same trap that ruled out editing the table to fix the reference
+	 * base - and it would mean the project no longer runs on unmodified ClinPGx tables.
+	 */
+	public final java.util.List<String> uncallableAlleles = new java.util.ArrayList<String>();
+
+	/** Allele names present in the sheet that produced no entry in alleleToVariantMap. */
+	private void collectUncallableAlleles(XSSFSheet sheet) {
+		uncallableAlleles.clear();
+		int alleleHdr = findRowByLabel(sheet, name + " Allele");
+		if(alleleHdr == 0) alleleHdr = findRowByLabel(sheet, "Allele");
+		if(alleleHdr == 0) return;
+		for(int r = alleleHdr; r <= sheet.getLastRowNum(); r++) {
+			XSSFRow row = sheet.getRow(r);
+			if(row == null) continue;
+			String an = cellToString(row.getCell(0));
+			if(an.isEmpty() || !an.startsWith("*")) continue;
+			if(!alleleToVariantMap.containsKey(an))
+				uncallableAlleles.add(an);
+		}
+	}
+
+	/** Reference base named by an SNV column header, e.g. "g.42129130C>G" -> "C".
+	 *  Returns null when the header is not in that exact form, so the caller can tell
+	 *  "no answer" from an answer. Only ever applied to headers P_SNV already matched. */
+	private String headerRefBase(String hgvs) {
+		java.util.regex.Matcher m = P_SNV_REF.matcher(hgvs.trim());
+		return m.find() ? m.group(1).toUpperCase() : null;
+	}
+
+	private static final java.util.regex.Pattern P_SNV_REF =
+			java.util.regex.Pattern.compile("^g\\.\\d+([ACGT])>[ACGT]$");
+
 	private int colPos(String hgvs) {
 		java.util.regex.Matcher m = P_GPOS.matcher(hgvs.trim());
 		if(m.find()) return Integer.parseInt(m.group(1));
@@ -732,12 +780,78 @@ public class GeneMetaData {
 				for(String p : parts) if(!P_SNV.matcher(p).matches()) { allSNV=false; break; }
 				if(allSNV) {
 					int pos = colPos(first);
+					// The reference-allele cell is normally a concrete base and is used as the
+					// "ref" half of every variant key at this column. In the ClinPGx CYP2D6
+					// table two columns instead carry an IUPAC ambiguity code there
+					// (g.42128813G>A = R, g.42129130C>G = S). That is upstream data, not a
+					// local edit - a table downloaded fresh on 2026-11-06 has the same values -
+					// so it cannot be fixed by correcting the file: the next drop-in update
+					// would silently undo it.
+					//
+					// Left alone it breaks the column in both directions. Keys become
+					// chr22-42129130-S-G while a detected variant's indexID is
+					// chr22-42129130-C-G, so Sample's variantToAlleleMap lookup never matches;
+					// and on the candidate side AUPAC_compare("S","G") reads the key as "no
+					// variant" and strips it. c.408G>C therefore disappears from scoring
+					// entirely, even though 95 alleles are defined at that column, *2, *4, *10,
+					// *17 and *41 among them, and it is the marker that separates *10 from *41.
+					//
+					// So the reference base is recovered instead, from two sources that must
+					// agree: the bundled hg38 slice (gbase) and the column header itself, which
+					// P_SNV guarantees to be g.<pos><REF>><ALT>. Agreement means the base is
+					// certain and the column is scored normally. Disagreement, or a position
+					// outside the slice, means it is not, and the column is then skipped with a
+					// warning rather than scored on a guess - a wrong ref base would attach a
+					// real variant to the wrong alleles, which is worse than omitting it.
+					String effectiveRef = refcell;
+					boolean refWasAmbiguous = false;
+					if(refcell.length()==1 && "MRWSYKVHDBN".contains(refcell)) {
+						refWasAmbiguous = true;
+						String fromHeader = headerRefBase(first);
+						String fromGenome = null;
+						try { fromGenome = String.valueOf(gbase(pos)); }
+						catch(Exception ex) { fromGenome = null; }
+						if(fromHeader!=null && fromGenome!=null && fromHeader.equalsIgnoreCase(fromGenome)) {
+							effectiveRef = fromGenome.toUpperCase();
+							System.out.println("[" + name + "] reference cell at " + first
+									+ " is the ambiguity code '" + refcell
+									+ "'; using reference base '" + effectiveRef
+									+ "' (hg38 and column header agree).");
+						}
+						else {
+							System.out.println("[" + name + "] WARNING reference cell at " + first
+									+ " is the ambiguity code '" + refcell
+									+ "' and the reference base could not be established"
+									+ " (header=" + fromHeader + ", hg38=" + fromGenome
+									+ "). Column excluded from scoring.");
+							continue;
+						}
+					}
 					for(int r=refRowNo-1; r<=lastRow; r++) {
 						XSSFRow row = sheet.getRow(r); if(row==null) continue;
 						String an = cellToString(row.getCell(0));
 						String cv = cellToString(row.getCell(c));
 						if(an.isEmpty() || cv.isEmpty()) continue;
-						emitKey(pos, refcell, cv, an);
+						// The reference-allele row defines what "reference" means at this
+						// column, so it never carries a variant of its own. emitKey's ref==alt
+						// guard normally says so, but it stops firing once the recovered base
+						// replaces the reference value: ref "C" against *1's cell still reading
+						// "S" is no longer equal. Left unguarded, *1 gains two keys and the
+						// *1/*2 candidate is penalised against *34/*39 - an allele with no
+						// definition here at all - which took over as the sole call in 52 of
+						// 1,197 samples.
+						//
+						// Only the reference row is skipped, not every allele whose cell repeats
+						// its value. At this column ClinPGx writes 'S' for nine alleles (*1, *2,
+						// *4, *12, *19, *21, *39, *146, *150) and a concrete 'G' for 87 others,
+						// and *102 is *2 with exactly this position resolved to G. So 'S' on a
+						// non-reference allele means the position genuinely varies within it,
+						// and the faithful encoding is an ambiguity key that matches either
+						// state - which is what isAmbiguityAlt and the section 1 pruning block
+						// are built to handle. Suppressing those keys instead loses *2 to *102
+						// and *104 in 270 samples.
+						if(refWasAmbiguous && r == refRowNo-1) continue;
+						emitKey(pos, effectiveRef, cv, an);
 					}
 					continue;
 				}

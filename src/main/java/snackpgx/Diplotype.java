@@ -10,6 +10,28 @@ public class Diplotype extends DiplotypeMeta implements Comparable<Diplotype> {
 	public String included = "O";
 	public String haplotype1Variants = "";
 	public String haplotype2Variants = "";
+
+	/**
+	 * How many detected variants this candidate accounted for, and how many of those it
+	 * accounted for only through an IUPAC ambiguity position rather than a concrete base.
+	 *
+	 * <p>A score of 1.00 says the candidate can explain every detected variant without
+	 * contradiction; it does not say how firmly. Where the explanation leans on ambiguity
+	 * positions - positions that may or may not be present depending on the suballele -
+	 * the same 1.00 rests on much less. These two numbers make that visible, so a reader
+	 * can tell "every match was a concrete base call" from "two of three matches were
+	 * wildcard positions".
+	 */
+	public int totalMatches = 0;
+	public int ambiguityMatches = 0;
+
+	/** Name with the score, and the wildcard share when the match leaned on one. */
+	public String display() {
+		String s = String.format("%s (%.2f", name, score);
+		if(ambiguityMatches > 0)
+			s += String.format(", wildcard %d/%d", ambiguityMatches, totalMatches);
+		return s + ")";
+	}
 	
 	private SimpleStringProperty IncludedProperty;
 	private SimpleStringProperty NameProperty;
