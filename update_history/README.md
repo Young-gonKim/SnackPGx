@@ -24,7 +24,10 @@ what it was measured against, and what was deliberately *not* changed.
   credits any tied candidate and is applied symmetrically from each tool's own output. Also fixes
   the truncated PharmCAT DPYD column (33 cells) and the two `Unknown/Unknown` cells that made the
   supplementary disagree with the manuscript denominators. SnackPGx 12-gene 98.4% WGS /
-  99.4% panel, highest of the three tools in both datasets.
+  99.4% panel, highest of the three tools in both datasets. Addendum 4 2026-12-01: the `P`
+  code retired (a tie containing the right answer is now `C`, so 14 `P` cells become `D`); no
+  accuracy figure changes. Engine committed as `f3cf1cb` on `paper1/engine-port-and-tie-scoring`,
+  not pushed; the 57 POI-rewritten workbooks excluded after verifying they are cell-identical.
 
 ## Status
 

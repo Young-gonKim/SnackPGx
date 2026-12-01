@@ -508,3 +508,45 @@ in the current ClinPGx table" was wrong. `*2` is present and callable; only `*16
 uncallable for CYP4F2.
 
 Nothing committed yet.
+
+---
+
+## Addendum 4 (1 Dec 2026) — `P` code retired
+
+The `P` code was introduced to mark a tie that *contained* the correct answer but could
+not be resolved. Under the any-candidate rule that case is now `C`, so `P` had no
+remaining meaning. All 14 `P` cells are recoded `D`: SnackPGx NAT2 8 + SLCO1B1 2 (WGS)
+and NAT2 1 + SLCO1B1 1 (panel), ALDY SLCO1B1 1 (WGS) + 1 (panel).
+
+`P` was already counted in the denominator as non-concordant, so **no accuracy figure
+changes**: SnackPGx 860/901 (95.4%) WGS and 182/186 (97.8%) panel, ALDY 809/835 (96.9%)
+and 168/176 (95.5%), PharmCAT 790/831 (95.1%) and 161/166 (97.0%); 12-gene 753/765
+(98.4%), 749/765 (97.9%), 743/765 (97.1%) and 155/156 (99.4%), 153/156 (98.1%),
+152/156 (97.4%). Only the cause-of-discrepancy cells and the legends change.
+
+Several cause cells return to exactly their 1125 values, because `D + P` in this
+revision equals `D + P` in the submitted version for those genes (WGS SnackPGx NAT2
+D=14,P=5 -> D=19, here D=11,P=8 -> D=19; WGS SLCO1B1 D=8 both ways; panel ALDY
+D=3,S=5 both ways). The manuscript edit count therefore drops from 53 to 46.
+
+`D` now reads: "no listed candidate diplotype can be reconciled with the published
+reference under updated-definition concordance. This includes calls for which several
+candidate diplotypes were consistent with the observed variants but none of them
+matched the published reference." The `P` row is deleted from both supplementary
+legends and from both table footnotes. `C` / `D` / `S` / `N` / `NA` now partition the
+cells without overlap.
+
+Word count 3,416 -> 3,741.
+
+Files updated in place (same names): `SnackPGx_Supplementary_Tables_1201_any-tie.xlsx`,
+`SnackPGx_CCLM_manuscript_1201_any-tie.docx`, `SnackPGx_CCLM_revision_report_1201.html`.
+The report also drops its "Two corrections" and "Resident's two questions" sections at
+the author's request.
+
+### Engine commit
+
+`f3cf1cb` on branch `paper1/engine-port-and-tie-scoring`: the six engine source files
+plus `update_history/`. Not pushed. The 57 workbooks under `gene_tables/` and
+`resources/` were excluded after verifying each is cell-for-cell identical to HEAD
+(54 compared cell by cell; the three `resources/` files compared at the zip-part level,
+where only `workbook.xml.rels` differs and the sheet value lists are identical).
